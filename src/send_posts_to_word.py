@@ -1,14 +1,15 @@
+import argparse
 import sys
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-from googleapiclient import sample_tools
+from oauth2client import client, file as oauth_file, tools
 import docx
 from docx import Document
 import html2text
 from datetime import datetime
 from googleapiclient.discovery import build # Importação extra necessária
-from googleapiclient.http import MediaFileUpload # Importação extra necessária
+from googleapiclient.http import MediaFileUpload, build_http # Importação extra necessária
 
 load_dotenv()
 BLOG_ID = os.getenv('BLOG_ID')
@@ -82,19 +83,34 @@ def main(argv):
         "https://www.googleapis.com/auth/drive.file" 
     ]
 
-    # 2. Inicializamos o primeiro serviço e pegamos a autenticação
-    # O sample_tools cuida do login e do refresh token para ambos
-    service_blogger, flags = sample_tools.init(
-        argv,
-        "blogger",
-        "v3",
-        __doc__,
-        __file__,
-        scope=SCOPES,
+    # 2. Autenticamos usando src/gcp/client_secrets.json (e token separado para os dois escopos)
+    client_secrets = Path(__file__).resolve().parent / "gcp" / "client_secrets.json"
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        parents=[tools.argparser],
     )
+    flags = parser.parse_args(argv[1:])
+
+    flow = client.flow_from_clientsecrets(
+        str(client_secrets),
+        scope=SCOPES,
+        message=tools.message_if_missing(str(client_secrets)),
+    )
+    storage = oauth_file.Storage("blogger_drive.dat")
+    credentials = storage.get()
+    if (
+        credentials is None
+        or credentials.invalid
+        or not set(SCOPES).issubset(set(credentials.scopes or []))
+    ):
+        credentials = tools.run_flow(flow, storage, flags)
+
+    http = credentials.authorize(http=build_http())
+    service_blogger = build("blogger", "v3", http=http)
 
     # 3. Criamos o serviço do Drive usando a mesma conexão (http) do Blogger
-    service_drive = build("drive", "v3", http=service_blogger._http)
+    service_drive = build("drive", "v3", http=http)
 
     print("Conectado ao Blogger e ao Google Drive!")
 

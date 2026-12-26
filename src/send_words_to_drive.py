@@ -1,19 +1,36 @@
+import argparse
 import os
+from pathlib import Path
+from oauth2client import client, file as oauth_file, tools
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
-from googleapiclient.sample_tools import init
+from googleapiclient.http import MediaFileUpload, build_http
 
 def upload_to_drive(folder_path):
-    # Reutiliza a autenticação que você já configurou para o Blogger
-    # Adicione o escopo do Drive na sua configuração original
-    scope = ['https://www.googleapis.com/auth/drive.file']
-    
-    # Inicializa o serviço do Drive
-    # (Pode usar o sample_tools como você já faz no projeto)
-    service, _ = init(
-        ["--noauth_local_webserver"], "drive", "v3", __doc__, __file__,
-        scope=scope
+    # Reutiliza a autenticação com escopo do Drive gerada por send_posts_to_word.py
+    scopes = ['https://www.googleapis.com/auth/drive.file']
+    client_secrets = Path(__file__).resolve().parent / "gcp" / "client_secrets.json"
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        parents=[tools.argparser],
     )
+    flags = parser.parse_args([])
+
+    flow = client.flow_from_clientsecrets(
+        str(client_secrets),
+        scope=scopes,
+        message=tools.message_if_missing(str(client_secrets)),
+    )
+    storage = oauth_file.Storage("blogger_drive.dat")
+    credentials = storage.get()
+    if (
+        credentials is None
+        or credentials.invalid
+        or not set(scopes).issubset(set(credentials.scopes or []))
+    ):
+        credentials = tools.run_flow(flow, storage, flags)
+
+    service = build("drive", "v3", http=credentials.authorize(http=build_http()))
 
     # 1. Cria a pasta no Drive (ou busca se já existir)
     file_metadata = {
@@ -40,4 +57,4 @@ def upload_to_drive(folder_path):
     print(f"Sucesso! Todos os arquivos estão na pasta ID: {folder_id}")
     return folder_id
 
-upload_to_drive("docao_2026-04-07")
+upload_to_drive("docao_2026-12-26")
